@@ -1,0 +1,12 @@
+# Runtime dependencies. Keep this list short: every package is supply-chain surface.
+fastapi
+uvicorn
+jinja2
+python-multipart
+psycopg[binary]
+psycopg-pool
+httpx
+pypdf
+beautifulsoup4
+typst
+playwright

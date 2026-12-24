@@ -1,0 +1,90 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+{% block body %}
+<h1>Settings</h1>
+
+<section class="panel">
+  <h2>Resume</h2>
+  {% if active_resume %}
+    <p>Active: <a href="/settings/resume/{{ active_resume.id }}/file" target="_blank">{{ active_resume.filename }}</a> ({{ active_resume.kind }})</p>
+    {% if active_resume.digest %}
+      <p><b>{{ active_resume.digest.headline }}</b></p>
+      <p class="small">{{ active_resume.digest.summary }}</p>
+      <p class="small"><b>Search terms the cheap model will use:</b> {{ (active_resume.search_terms or [])|join(', ') }}</p>
+    {% else %}<p class="muted">Analysing… refresh in a minute. (Check <a href="/activity">Activity</a> if it takes long; the model may still be downloading.)</p>{% endif %}
+  {% else %}<p class="muted">No resume yet.</p>{% endif %}
+  <form method="post" action="/settings/resume" enctype="multipart/form-data" class="inline">
+    <input type="file" name="file" accept=".pdf,.typ" required>
+    <button>Upload resume</button>
+  </form>
+  <p class="small muted">A <b>.typ</b> file is tailored by editing your own Typst source (so it keeps your design). A <b>.pdf</b> is tailored into the built-in Typst template. Keep Typst resumes to a single self-contained file.</p>
+  {% if resumes|length > 1 %}
+  <details><summary class="small">Earlier resumes</summary>
+    <ul class="small">{% for r in resumes %}<li>{{ r.filename }} · {{ r.created_at|ago }}
+      {% if not r.is_active %}<form method="post" action="/settings/resume/{{ r.id }}/activate" class="inline"><button class="link">use this</button></form>{% else %}(active){% endif %}</li>{% endfor %}</ul>
+  </details>
+  {% endif %}
+</section>
+
+<form method="post" action="/settings/profile">
+<div class="grid2">
+  <section class="panel">
+    <h2>Contact details <span class="small muted">used to fill forms</span></h2>
+    {% for k, label in [('full_name','Full name'),('email','Email'),('phone','Phone'),('location','City, State/Country'),('linkedin','LinkedIn URL'),('github','GitHub URL'),('website','Website / portfolio'),('current_company','Current / most recent company')] %}
+      <label>{{ label }}<input name="{{ k }}" value="{{ profile[k] }}"></label>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="work_authorized" {{ 'checked' if profile.work_authorized }}> I'm authorized to work where I'm applying</label>
+    <label class="check"><input type="checkbox" name="needs_sponsorship" {{ 'checked' if profile.needs_sponsorship }}> I need visa sponsorship</label>
+    <label>Extra facts for application questions <span class="small muted">(salary expectations, notice period, how you heard about jobs…)</span>
+      <textarea name="candidate_notes" rows="4">{{ profile.candidate_notes }}</textarea></label>
+  </section>
+
+  <section class="panel">
+    <h2>What to look for</h2>
+    <label>Target job titles <span class="small muted">comma-separated</span><input name="target_titles" value="{{ profile.target_titles|join(', ') }}" placeholder="backend engineer, platform engineer"></label>
+    <label>Title keywords that also count <input name="keywords" value="{{ profile.keywords|join(', ') }}" placeholder="python, golang"></label>
+    <label>Exclude titles containing <input name="exclude_keywords" value="{{ profile.exclude_keywords|join(', ') }}" placeholder="intern, principal, manager"></label>
+    <label>Locations <input name="locations" value="{{ profile.locations|join(', ') }}" placeholder="new york, nyc, united states"></label>
+    <label class="check"><input type="checkbox" name="remote_only" {{ 'checked' if profile.remote_only }}> Remote only</label>
+    <label>Notify me at match score ≥ <input name="min_score" type="number" min="0" max="100" value="{{ profile.min_score }}"></label>
+    <label>Ignore postings older than (days, 0 = no limit) <input name="max_job_age_days" type="number" min="0" max="365" value="{{ profile.max_job_age_days }}"></label>
+    <label>Cover letters
+      <select name="cover_letter_policy">
+        {% for v, l in [('auto','When the posting or form asks for one'),('always','Always'),('never','Never')] %}<option value="{{ v }}" {{ 'selected' if profile.cover_letter_policy == v }}>{{ l }}</option>{% endfor %}
+      </select></label>
+    <h3>Sources</h3>
+    {% for s, l in [('greenhouse','Greenhouse boards'),('lever','Lever boards'),('ashby','Ashby boards'),('remotive','Remotive (remote jobs)'),('arbeitnow','Arbeitnow'),('hn','HN Who is hiring')] %}
+      <label class="check"><input type="checkbox" name="source_{{ s }}" {{ 'checked' if profile.sources[s] }}> {{ l }}</label>
+    {% endfor %}
+    <label class="check"><input type="checkbox" name="auto_add_discovered_boards" {{ 'checked' if profile.auto_add_discovered_boards }}> Automatically follow company boards linked from other sources</label>
+  </section>
+</div>
+<button class="primary">Save settings</button>
+</form>
+
+<section class="panel" id="boards">
+  <h2>Company boards</h2>
+  <p class="small muted">Paste a careers URL (e.g. <code>https://job-boards.greenhouse.io/acme</code>, <code>https://jobs.lever.co/acme</code>, <code>https://jobs.ashbyhq.com/acme</code>) or pick the ATS and type the board name.</p>
+  <form method="post" action="/settings/boards" class="inline">
+    <select name="ats"><option value="">ATS…</option><option>greenhouse</option><option>lever</option><option>ashby</option></select>
+    <input name="token" placeholder="careers URL or board name" required size="40">
+    <input name="company_name" placeholder="Display name (optional)">
+    <button>Add board</button>
+  </form>
+  <table class="jobs">
+    <thead><tr><th>ATS</th><th>Board</th><th>Company</th><th>Origin</th><th>Last fetched</th><th></th></tr></thead>
+    <tbody>
+    {% for b in boards %}
+    <tr class="{{ 'muted' if not b.enabled }}">
+      <td>{{ b.ats }}</td><td>{{ b.token }}</td><td>{{ b.company_name or '' }}</td><td>{{ b.origin }}</td>
+      <td>{{ b.last_fetched_at|ago if b.last_fetched_at else 'never' }}{% if b.last_error %} <span class="err-text small">{{ b.last_error[:80] }}</span>{% endif %}</td>
+      <td>
+        <form method="post" action="/settings/boards/{{ b.id }}/toggle" class="inline"><button class="link">{{ 'disable' if b.enabled else 'enable' }}</button></form>
+        <form method="post" action="/settings/boards/{{ b.id }}/delete" class="inline"><button class="link">remove</button></form>
+      </td>
+    </tr>
+    {% else %}<tr><td colspan="6" class="muted">No boards yet.</td></tr>{% endfor %}
+    </tbody>
+  </table>
+</section>
+{% endblock %}

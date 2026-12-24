@@ -1,0 +1,13 @@
+[project]
+name = "jobpilot"
+version = "1.0.0"
+description = "Self-hosted job search pipeline: discovery, matching, tailoring, reviewed autofill submission."
+requires-python = ">=3.11"
+# Runtime dependencies are pinned with hashes in requirements.txt (see docs/SECURITY.md).
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+# Starlette nudges TestClient users toward httpx2; irrelevant for these tests.
+filterwarnings = ["ignore:Using `httpx` with:UserWarning"]
+markers = ["browser: needs a Chromium/Chrome binary (skipped if none is found)"]

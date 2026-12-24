@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Notifications{% endblock %}
+{% block body %}
+<h1>Notifications</h1>
+<form method="post" action="/notifications/read-all"><button>Mark all read</button></form>
+<ul class="notes big">
+  {% for n in items %}
+  <li class="note-{{ n.kind }} {{ 'unread' if not n.read_at }}">
+    <a href="{{ '/jobs/' ~ n.job_id if n.job_id else '#' }}">{{ n.title }}</a>
+    <div class="sub">{{ n.body }} · {{ n.created_at|ago }}</div>
+  </li>
+  {% else %}<li class="muted">No notifications yet.</li>{% endfor %}
+</ul>
+{% endblock %}

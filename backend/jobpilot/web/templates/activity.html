@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Activity{% endblock %}
+{% block body %}
+<h1>Background tasks</h1>
+<p class="muted">Queued: {{ task_counts.get('queued', 0) }} · running: {{ task_counts.get('running', 0) }} · done: {{ task_counts.get('done', 0) }} · failed: {{ task_counts.get('failed', 0) }}</p>
+<table class="jobs">
+  <thead><tr><th>#</th><th>Task</th><th>Payload</th><th>Status</th><th>Tries</th><th>Updated</th><th>Error</th></tr></thead>
+  <tbody>
+  {% for t in items %}
+  <tr>
+    <td>{{ t.id }}</td><td>{{ t.kind }}</td>
+    <td class="small">{% if t.payload.job_id %}<a href="/jobs/{{ t.payload.job_id }}">job {{ t.payload.job_id }}</a>{% else %}{{ t.payload|tojson }}{% endif %}</td>
+    <td><span class="st st-task-{{ t.status }}">{{ t.status }}</span></td>
+    <td>{{ t.attempts }}</td><td class="muted">{{ t.updated_at|ago }}</td>
+    <td class="small err-text">{{ (t.error or '').split('\n')[0][:200] }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+</table>
+{% endblock %}

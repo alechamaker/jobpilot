@@ -1,0 +1,13 @@
+# Gives the Ollama container your NVIDIA GPU.
+# Needs the NVIDIA Container Toolkit on the host:
+#   https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html
+# Enabled through COMPOSE_FILE in .env; remove it there to run on CPU.
+services:
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]

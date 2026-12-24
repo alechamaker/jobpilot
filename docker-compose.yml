@@ -1,0 +1,106 @@
+# jobpilot: self-hosted job search pipeline.
+#   cp .env.example .env   # then edit it
+#   docker compose up -d --build
+#   open http://localhost:8080
+name: jobpilot
+
+x-app: &app
+  build:
+    context: ./backend
+  image: jobpilot:local
+  env_file: .env
+  environment:
+    DATABASE_URL: postgresql://jobpilot:${POSTGRES_PASSWORD:-jobpilot}@db:5432/jobpilot
+  depends_on:
+    db:
+      condition: service_healthy
+  restart: unless-stopped
+
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: jobpilot
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-jobpilot}
+      POSTGRES_DB: jobpilot
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobpilot -d jobpilot"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+    restart: unless-stopped
+    # Not published to the host. Use `docker compose exec db psql -U jobpilot` to poke around.
+
+  api:
+    <<: *app
+    command: ["uvicorn", "jobpilot.web.app:app", "--host", "0.0.0.0", "--port", "8080"]
+    ports:
+      # Bound to localhost only: other devices on your network can't reach it.
+      - "127.0.0.1:${JOBPILOT_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/api/health')"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "jobpilot.worker"]
+    stop_grace_period: 3m   # let an in-flight submit finish before restarts
+    shm_size: "1gb"   # Chromium needs more shared memory than Docker's 64 MB default
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_healthy   # api runs the migrations
+      ollama:
+        condition: service_started
+        required: false              # fine when you use only API models
+
+  # Self-hosted models. Enabled by COMPOSE_PROFILES=ollama in .env.
+  ollama:
+    image: ollama/ollama:0.40.21
+    profiles: ["ollama"]
+    volumes:
+      - ollama:/root/.ollama
+    restart: unless-stopped
+    # Not published to the host; the worker reaches it at http://ollama:11434.
+
+  # Downloads the configured models once (re-runs are quick no-ops).
+  ollama-pull:
+    image: ollama/ollama:0.40.21
+    profiles: ["ollama"]
+    environment:
+      OLLAMA_HOST: http://ollama:11434
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        sleep 3;
+        for m in $$(printf '%s\n' "${CHEAP_PROVIDER:-ollama}=${CHEAP_MODEL:-qwen3:4b}" "${SMART_PROVIDER:-ollama}=${SMART_MODEL:-qwen3:14b}" | grep '^ollama=' | cut -d= -f2 | sort -u);
+        do echo "pulling $$m"; ollama pull "$$m" || exit 1; done; echo "models ready"
+    depends_on:
+      - ollama
+    restart: "no"
+
+  # docker compose --profile test run --rm tests
+  tests:
+    build:
+      context: ./backend
+      args:
+        INSTALL_DEV: "true"
+    image: jobpilot:test
+    profiles: ["test"]
+    command: ["python", "-m", "pytest"]
+    environment:
+      TEST_DATABASE_URL: postgresql://jobpilot:${POSTGRES_PASSWORD:-jobpilot}@db:5432/jobpilot_test
+    shm_size: "1gb"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
+  ollama:

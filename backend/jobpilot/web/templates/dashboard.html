@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% from "_macros.html" import job_table, status %}
+{% block title %}Dashboard{% endblock %}
+{% block body %}
+{% if not has_resume %}
+<div class="callout">Start in <a href="/settings">Settings</a>: upload your resume (PDF or Typst), fill in your contact details and target roles, and add a few company boards. Discovery runs automatically after that.</div>
+{% endif %}
+
+<section class="cards">
+  <a class="card" href="/jobs?status=submitted"><b>{{ counts.submitted }}</b><span>Active applications</span></a>
+  <a class="card" href="/jobs?status=matched"><b>{{ counts.matched }}</b><span>New matches</span></a>
+  <a class="card" href="/jobs?status=ready,needs_manual"><b>{{ counts.ready + counts.needs_manual }}</b><span>Waiting on you</span></a>
+  <a class="card" href="/jobs?status=interviewing,offer"><b>{{ counts.interviewing + counts.offer }}</b><span>Interviewing / offers</span></a>
+  <a class="card" href="/jobs"><b>{{ total }}</b><span>Jobs tracked</span></a>
+</section>
+
+<div class="grid2 wide-left">
+  <section>
+    <h2>Active applications <span class="muted small">submitted, no response yet</span></h2>
+    {{ job_table(active, show_waiting=true, empty="No active applications yet.") }}
+    <p class="small muted">Heard back? Open the job and set it to interviewing, rejected, offer or no response.</p>
+  </section>
+
+  <section>
+    <h2>Notifications <a class="small" href="/notifications">all</a></h2>
+    {% if notifications %}
+    <ul class="notes">
+      {% for n in notifications %}
+      <li class="note-{{ n.kind }}"><a href="{{ '/jobs/' ~ n.job_id if n.job_id else '/notifications' }}">{{ n.title }}</a>
+        <div class="sub">{{ n.body }} · {{ n.created_at|ago }}</div></li>
+      {% endfor %}
+    </ul>
+    <form method="post" action="/notifications/read-all"><button class="link">Mark all read</button></form>
+    {% else %}<p class="muted">You're all caught up.</p>{% endif %}
+  </section>
+</div>
+
+<section>
+  <h2>Needs your attention</h2>
+  {{ job_table(attention, empty="Nothing waiting on you.") }}
+</section>
+
+<section>
+  <h2>New matches <a class="small" href="/jobs?status=matched&order=score">all</a></h2>
+  {{ job_table(matches, empty="No new matches. Discovery runs on a schedule, or start it now below.") }}
+</section>
+
+<section class="discovery">
+  <form method="post" action="/discover"><button>Run discovery now</button></form>
+  <div class="small muted">
+    {% if last_discovery %}Last run {{ last_discovery.at|ago }}.{% else %}Discovery hasn't run yet.{% endif %}
+    {% if next_discovery %} Next scheduled {{ next_discovery[:16].replace('T', ' ') }} UTC.{% endif %}
+    Tasks: {% for k, v in task_counts.items() %}{{ k }} {{ v }}{% if not loop.last %}, {% endif %}{% endfor %}.
+    <a href="/activity">Activity</a>
+  </div>
+</section>
+{% endblock %}

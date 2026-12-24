@@ -1,0 +1,259 @@
+{% extends "base.html" %}
+{% from "_macros.html" import status, score %}
+{% block title %}{{ job.title }}{% endblock %}
+{% macro link_editor(job, posting_links, target) -%}
+<div class="linkedit">
+  <form method="post" action="/jobs/{{ job.id }}/apply-url" class="inline small">
+    <label for="apply_url" class="small"><b>Wrong form?</b> Paste the real application link:</label>
+    <input id="apply_url" name="apply_url" value="{{ job.apply_url or '' }}" placeholder="https://…" size="60" required>
+    <button>Use this link</button>
+  </form>
+  {% if posting_links %}
+  <div class="small">Links in the posting:
+    {% for url, text in posting_links %}
+    <form method="post" action="/jobs/{{ job.id }}/apply-url" class="inline">
+      <input type="hidden" name="apply_url" value="{{ url }}">
+      <button class="link" title="{{ url }}">{{ url|host }}{{ url.split(url|host, 1)[1][:40] if (url|host) in url else '' }}{% if text %} <span class="muted">({{ text }})</span>{% endif %}</button>
+    </form>{% if not loop.last %} · {% endif %}
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% if job.source == 'hn' %}<p class="small muted">This link was picked out of an HN comment by the cheap model, so double-check it.</p>{% endif %}
+</div>
+{%- endmacro %}
+{% block body %}
+<div id="jobpage" data-job="{{ job.id }}" data-pending="{{ pending|length }}"></div>
+
+<div class="jobhead">
+  <div>
+    <h1>{{ job.title }}</h1>
+    <div class="meta">
+      <b>{{ job.company_name }}</b> · {{ job.location or 'location n/a' }}{% if job.remote %} <span class="tag">remote</span>{% endif %}
+      · via {{ job.source }}{% if job.ats %} ({{ job.ats }}){% endif %}
+      · found {{ job.discovered_at|ago }}
+    </div>
+    <div class="meta">
+      <a href="{{ job.url }}" target="_blank" rel="noopener noreferrer">Posting ↗</a>
+      {% if job.apply_url %} · <a href="{{ job.apply_url }}" target="_blank" rel="noopener noreferrer">Application form ↗</a>{% endif %}
+    </div>
+  </div>
+  <div class="headright">{{ score(job.match_score) }} {{ status(job.status) }}</div>
+</div>
+
+{% if pending %}
+<div class="callout working">Working: {% for t in pending %}{{ t.kind.replace('_',' ') }} ({{ t.status }}){% if not loop.last %}, {% endif %}{% endfor %}. This page reloads when it finishes (unless you are editing).</div>
+{% endif %}
+
+{% if job.status == 'submit_unknown' %}
+<div class="callout warnbox">
+  <b>Did it go through?</b> Autofill clicked submit but couldn't confirm the result. Check your email (most systems send a confirmation) or the employer's site before doing anything else.
+  {% if packet and packet.submit_screenshot %}<a href="/jobs/{{ job.id }}/submit.png" target="_blank">See the screenshot</a>.{% endif %}
+  <div class="actions">
+    <form method="post" action="/jobs/{{ job.id }}/status"><input type="hidden" name="status" value="submitted"><button class="primary">It went through</button></form>
+    <form method="post" action="/jobs/{{ job.id }}/status"><input type="hidden" name="status" value="ready"><button>It didn't. Let me review and try again</button></form>
+  </div>
+</div>
+{% endif %}
+
+<div class="actions">
+  {% if can_prepare %}
+  <form method="post" action="/jobs/{{ job.id }}/prepare"><button class="primary">{{ 'Re-prepare application' if packet else 'Prepare application' }}</button></form>
+  {% endif %}
+  {% if transitions %}
+  <form method="post" action="/jobs/{{ job.id }}/status" class="inline">
+    <select name="status">{% for t in transitions %}<option value="{{ t }}">{{ t.replace('_',' ') }}</option>{% endfor %}</select>
+    <button>Set status</button>
+  </form>
+  {% endif %}
+  {% if job.status in ['matched', 'scored', 'ready', 'needs_manual', 'submit_unknown'] %}
+  <form method="post" action="/jobs/{{ job.id }}/manual-submitted"><button class="link">I applied to this myself</button></form>
+  {% endif %}
+</div>
+
+<div class="grid2">
+  <section class="panel">
+    <h2>Match</h2>
+    {% if job.match_score is not none %}
+      <p>{{ job.match_reason }}</p>
+      {% set d = job.match_detail or {} %}
+      {% if d.strengths %}<p><b>Strengths:</b> {{ d.strengths|join('; ') }}</p>{% endif %}
+      {% if d.gaps %}<p><b>Gaps:</b> {{ d.gaps|join('; ') }}</p>{% endif %}
+      {% if d.dealbreakers %}<p class="err-text"><b>Dealbreakers:</b> {{ d.dealbreakers|join('; ') }}</p>{% endif %}
+      <p class="small muted">Seniority fit: {{ d.seniority_fit }} · {{ d.model }}</p>
+    {% else %}<p class="muted">Not scored yet.</p>{% endif %}
+  </section>
+
+  <section class="panel" id="company">
+    <h2>About {{ job.company_name }}</h2>
+    {% set c = job.company_summary %}
+    {% if c %}
+      <p class="lead">{{ c.one_liner }}</p>
+      <p>{{ c.what_they_do }}</p>
+      {% if c.products %}<p><b>Products:</b> {{ c.products|join(', ') }}</p>{% endif %}
+      {% if c.customers %}<p><b>Customers:</b> {{ c.customers }}</p>{% endif %}
+      {% if c.business_model %}<p><b>Business model:</b> {{ c.business_model }}</p>{% endif %}
+      {% if c.stage_or_size %}<p><b>Stage / size:</b> {{ c.stage_or_size }}</p>{% endif %}
+      {% if c.notable %}<ul>{% for n in c.notable %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+      {% if c.interview_talking_points %}<p><b>Talking points:</b></p><ul>{% for n in c.interview_talking_points %}<li>{{ n }}</li>{% endfor %}</ul>{% endif %}
+      <p class="small muted">Based on {{ c.based_on }} · {{ c.model }}
+        {% for s in c.sources or [] %}{% if s.startswith('http') %} · <a href="{{ s }}" target="_blank" rel="noopener noreferrer">{{ s[:50] }}</a>{% endif %}{% endfor %}</p>
+    {% elif job.company_research_status == 'queued' %}<p class="muted">Researching…</p>
+    {% elif job.company_research_status == 'failed' %}<p class="err-text">Research failed: {{ job.company_research_error }}</p>
+    {% else %}<p class="muted">Not researched yet. It runs automatically when you prepare an application.</p>{% endif %}
+    <form method="post" action="/jobs/{{ job.id }}/company-website" class="inline small">
+      <input name="website" value="{{ job.company_website or '' }}" placeholder="https://company.com">
+      <button>Set website &amp; research</button>
+    </form>
+    <form method="post" action="/jobs/{{ job.id }}/research" class="inline small"><button class="link">Research again</button></form>
+  </section>
+</div>
+
+{% if packet %}
+<section class="panel" id="review">
+  <h2>Everything that will be submitted</h2>
+  <p class="small muted">Form source: {{ packet.model_info.form_source }}{% if packet.model_info.form_error %} ({{ packet.model_info.form_error }}){% endif %}.
+    Highlighted fields need your attention. Saving marks the filled ones as reviewed.</p>
+  {% if missing %}<div class="flash err">Required and empty: {{ missing|join(', ') }}</div>{% endif %}
+  {% set editable = job.status in ['ready', 'needs_manual'] %}
+  <form method="post" action="/jobs/{{ job.id }}/fields">
+  <input type="hidden" name="version" value="{{ packet.version }}">
+  <table class="fields">
+    <thead><tr><th>Field</th><th>Value</th><th>Source</th><th></th></tr></thead>
+    <tbody>
+    {% for f in packet.fields %}
+    <tr class="{{ 'review' if f.needs_review }}">
+      <td>{{ f.label }}{% if f.required %} <span class="req">*</span>{% endif %}
+        {% if f.note %}<div class="sub">{{ f.note }}</div>{% endif %}</td>
+      <td>
+        {% if f.type == 'file' %}
+          {% if f.value == 'resume' %}<a href="/jobs/{{ job.id }}/resume.pdf" target="_blank">Tailored resume (PDF)</a>
+          {% elif f.value == 'cover_letter' %}{% if packet.cover_letter_pdf %}<a href="/jobs/{{ job.id }}/cover_letter.pdf" target="_blank">Cover letter (PDF)</a>{% else %}<span class="muted">none</span>{% endif %}
+          {% else %}
+            {% if f.value and f.value.startswith('upload:') %}<span>{{ uploads.get(f.key, 'uploaded file') }}</span>{% else %}<span class="muted">no file yet</span>{% endif %}
+            {% if editable %}<input type="file" name="file" form="up-{{ loop.index0 }}"> <button form="up-{{ loop.index0 }}">Upload</button>{% endif %}
+          {% endif %}
+        {% elif f.type == 'select' %}
+          <select name="fk:{{ f.key }}" {{ 'disabled' if not editable }}>
+            <option value="">—</option>
+            {% for o in f.options %}<option {{ 'selected' if o == f.value }}>{{ o }}</option>{% endfor %}
+          </select>
+        {% elif f.type == 'multiselect' %}
+          <select name="fk:{{ f.key }}" multiple size="{{ [f.options|length, 5]|min }}" {{ 'disabled' if not editable }}>
+            {% for o in f.options %}<option {{ 'selected' if o in f.value }}>{{ o }}</option>{% endfor %}
+          </select>
+        {% elif f.type == 'checkbox' %}
+          <select name="fk:{{ f.key }}" {{ 'disabled' if not editable }}>
+            <option value="">leave unticked</option><option value="yes" {{ 'selected' if f.value == 'yes' }}>tick it</option>
+          </select>
+        {% elif f.type == 'textarea' or (f.value is string and f.value|length > 80) %}
+          <textarea name="fk:{{ f.key }}" rows="4" {{ 'readonly' if not editable }}>{{ f.value }}</textarea>
+        {% else %}
+          <input name="fk:{{ f.key }}" value="{{ f.value }}" {{ 'readonly' if not editable }}>
+        {% endif %}
+      </td>
+      <td class="small"><span class="tag src-{{ f.source }}">{{ f.source }}</span>{% if f.confidence == 'low' %} <span class="tag warn">check</span>{% endif %}</td>
+      <td>{% if f.type != 'file' and f.value %}<button type="button" class="link copy" data-copy="{{ f.value if f.value is string else f.value|join(', ') }}">copy</button>{% endif %}</td>
+    </tr>
+    {% endfor %}
+    </tbody>
+  </table>
+  {% if editable %}<button>Save &amp; mark reviewed</button>{% endif %}
+  </form>
+  {% for f in packet.fields %}{% if f.type == 'file' and f.value not in ['resume', 'cover_letter'] %}
+  <form id="up-{{ loop.index0 }}" method="post" action="/jobs/{{ job.id }}/files/{{ f.key|urlencode }}" enctype="multipart/form-data" class="hidden">
+    <input type="hidden" name="version" value="{{ packet.version }}"></form>
+  {% endif %}{% endfor %}
+</section>
+
+<div class="grid2">
+  <section class="panel">
+    <h2>Tailored resume</h2>
+    <p><a href="/jobs/{{ job.id }}/resume.pdf" target="_blank">Open PDF</a>
+      {% if packet.resume_typst %} · <a href="/jobs/{{ job.id }}/resume.typ" target="_blank">Typst source</a>{% endif %}
+      <span class="small muted">· {{ packet.model_info.resume_method }} · {{ packet.model_info.smart }}</span></p>
+    {% for w in packet.resume_warnings %}<div class="flash err small">⚠ {{ w }}</div>{% endfor %}
+    {% if packet.model_info.resume_changes %}<p><b>What changed:</b></p><ul class="small">{% for c in packet.model_info.resume_changes %}<li>{{ c }}</li>{% endfor %}</ul>{% endif %}
+    <iframe class="pdf" src="/jobs/{{ job.id }}/resume.pdf"></iframe>
+    {% if packet.model_info.resume_plain_text %}
+    <details class="small"><summary>All text inside the PDF (shows anything invisible, too)</summary><pre class="desc">{{ packet.model_info.resume_plain_text }}</pre></details>
+    {% endif %}
+  </section>
+
+  <section class="panel" id="cover">
+    <h2>Cover letter</h2>
+    <p class="small muted">{{ 'Included' if packet.needs_cover_letter else 'Not included' }}: {{ packet.cover_letter_reason }}</p>
+    {% if packet.cover_letter %}
+      <form method="post" action="/jobs/{{ job.id }}/cover-letter">
+        <input type="hidden" name="version" value="{{ packet.version }}">
+        <textarea name="text" rows="16" {{ 'readonly' if not editable }}>{{ packet.cover_letter }}</textarea>
+        {% if editable %}<button>Save cover letter</button>{% endif %}
+        <a href="/jobs/{{ job.id }}/cover_letter.pdf" target="_blank">Open PDF</a>
+      </form>
+    {% endif %}
+    {% if editable %}<form method="post" action="/jobs/{{ job.id }}/cover-letter/generate"><button class="link">{{ 'Rewrite it' if packet.cover_letter else 'Write one anyway' }}</button></form>{% endif %}
+  </section>
+</div>
+
+<section class="panel" id="preview">
+  <h2>Autofill preview <span class="small muted">required before submitting</span></h2>
+  {% set target = job.apply_url or job.url %}
+  <p class="small">Form: <a href="{{ target }}" target="_blank" rel="noopener noreferrer"><b>{{ target|host }}</b>{{ target.split(target|host, 1)[1][:60] if (target|host) in target else '' }}</a>
+    {% if not target|known_ats %}<span class="tag warn">not a known application system: check the screenshot carefully</span>{% endif %}</p>
+  {% if editable %}{{ link_editor(job, posting_links, target) }}{% endif %}
+  <p class="small muted">Opens the real form in a headless browser, fills it from the fields above and takes a screenshot. The page is cut off from the network once it loads, so nothing you entered leaves the browser, and nothing is submitted.</p>
+  {% if editable %}<form method="post" action="/jobs/{{ job.id }}/preview"><button {{ 'class=primary' if not preview_current }}>{{ 'Run preview again' if packet.preview_at else 'Run autofill preview' }}</button></form>{% endif %}
+  {% if packet.preview_report %}
+    {% set r = packet.preview_report %}
+    <p class="small">Previewed {{ packet.preview_at|ago }} at <b>{{ r.url|host }}</b> · filled {{ r.filled|length }} field(s)
+      {% if preview_current %}<span class="tag src-user">matches the current fields</span>{% else %}<span class="tag warn">out of date: fields changed or problems found; run it again</span>{% endif %}
+      {% if r.captcha %} · <span class="err-text">CAPTCHA on the page: you'll likely need to submit this one yourself</span>{% endif %}</p>
+    {% if r.not_found %}<p class="small">Not on this form (fine if optional): {{ r.not_found|join(', ') }}</p>{% endif %}
+    {% if r.unknown_required %}<p class="small err-text">Required on the form but not in your packet: {{ r.unknown_required|map(attribute='label')|join(', ') }} (added above for you to fill)</p>{% endif %}
+    {% if r.errors %}<p class="small err-text">Didn't fill: {{ r.errors|join('; ') }}</p>{% endif %}
+    {% if packet.preview_screenshot %}<a href="/jobs/{{ job.id }}/preview.png" target="_blank"><img class="shot" src="/jobs/{{ job.id }}/preview.png" alt="Filled form preview"></a>{% endif %}
+  {% endif %}
+</section>
+
+{% if can_confirm %}
+<section class="panel confirm" id="confirm">
+  <h2>Confirm &amp; submit</h2>
+  {% set blockers = [] %}
+  {% if busy %}{% set _ = blockers.append('background work is still running on this job') %}{% endif %}
+  {% if missing %}{% set _ = blockers.append('required fields are empty: ' ~ missing|join(', ')) %}{% endif %}
+  {% if review %}{% set _ = blockers.append('fields still flagged: ' ~ review|map(attribute='label')|join(', ') ~ ' (review and save them)') %}{% endif %}
+  {% if not preview_current %}{% set _ = blockers.append('run the autofill preview on the current fields and check the screenshot') %}{% endif %}
+  {% if blockers %}<ul class="err-text small">{% for b in blockers %}<li>{{ b }}</li>{% endfor %}</ul>{% endif %}
+  <form method="post" action="/jobs/{{ job.id }}/confirm">
+    <input type="hidden" name="version" value="{{ packet.version }}">
+    <label class="check"><input type="checkbox" name="reviewed" value="yes"> I've reviewed every field, the preview screenshot, the tailored resume{{ ' and the cover letter' if packet.cover_letter }}, and want this sent to {{ job.company_name }} at {{ (job.apply_url or job.url)|host }}.</label>
+    <button class="primary" {{ 'disabled' if blockers }}>Confirm &amp; submit</button>
+  </form>
+  <p class="small muted">Autofill fills the form again and clicks submit. If anything is off before the click (a CAPTCHA, an empty required field, a value that won't fill), it stops without sending. If it clicks but sees no confirmation, the job is marked "did it go through?" so you can check before trying again. Prefer doing it yourself? Open the <a href="{{ job.apply_url or job.url }}" target="_blank" rel="noopener noreferrer">application form</a>, use the copy buttons, then click "I applied to this myself".</p>
+</section>
+{% endif %}
+
+{% if packet.submit_report %}
+<section class="panel">
+  <h2>Submission result</h2>
+  {% set r = packet.submit_report %}
+  <p>{{ 'Submitted' if r.submitted else 'Not submitted' }}{% if r.confirmation %}: “{{ r.confirmation }}”{% endif %}{% if packet.submitted_at %} · {{ packet.submitted_at|ago }}{% endif %}</p>
+  {% if r.errors %}<p class="err-text small">{{ r.errors|join('; ') }}</p>{% endif %}
+  {% if packet.submit_screenshot %}<a href="/jobs/{{ job.id }}/submit.png" target="_blank"><img class="shot" src="/jobs/{{ job.id }}/submit.png" alt="Form after submitting"></a>{% endif %}
+</section>
+{% endif %}
+{% endif %}
+
+<details class="panel">
+  <summary><h2 class="inline">Job description</h2></summary>
+  <pre class="desc">{{ job.description }}</pre>
+  {% if not packet and job.status in ['new', 'filtered', 'scored', 'matched'] %}
+    <p class="small">Application link: {% if job.apply_url %}<a href="{{ job.apply_url }}" target="_blank" rel="noopener noreferrer">{{ job.apply_url }}</a>{% else %}<span class="muted">none yet</span>{% endif %}</p>
+    {{ link_editor(job, posting_links, job.apply_url or job.url) }}
+  {% endif %}
+</details>
+
+<section class="panel">
+  <h2>Timeline</h2>
+  <ul class="timeline">{% for e in events %}<li><span class="muted">{{ e.created_at.strftime('%b %d %H:%M') }}</span> {{ e.message }}</li>{% endfor %}</ul>
+</section>
+{% endblock %}
